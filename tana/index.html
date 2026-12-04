@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>棚卸 事前カウント</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="棚卸カウント">
+<meta name="theme-color" content="#7fcfa8">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: calm counting tool for the shelf floor; one number at a time
+IDEA: the printed 棚卸明細 turned into a checklist that shrinks each round
+PICTURE: the list itself, shelf by shelf, with a big number box per row
+COLOUR and TYPE: same mint as 期限切迫品スキャナ; coral only for 差あり; Zen Maru Gothic
+LAYOUT: compact header with round + progress, sticky tool bar, shelf-grouped list
+*/
+:root{color-scheme:light dark;--bg:light-dark(#f6fbf8,#17211c);--card:light-dark(#fff,#1f2b25);--ink:light-dark(#2d3b34,#e6f0ea);--mut:light-dark(#7a8a82,#9fb2a8);--line:light-dark(#d7e8de,#2f4038);--soft:light-dark(#e8f5ee,#243229);--acc:light-dark(#4fb889,#6fd3a6);--accink:light-dark(#fff,#10301f);--accsoft:light-dark(#d4f1e2,#25423a);--warn:light-dark(#d9694f,#f0a08c);--warnsoft:light-dark(#fdebe5,#3d2a25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Maru Gothic","Hiragino Maru Gothic ProN",system-ui,sans-serif;overflow-x:clip;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.wrap{max-width:900px;margin:0 auto;padding:0 max(4vw,12px)}
+header{padding:14px 0 8px}
+h1{margin:0;font-size:clamp(22px,5vw,30px);font-weight:900;line-height:1.15}
+h1::before{content:"";display:inline-block;width:.7em;height:.7em;border-radius:50%;background:var(--acc);margin-right:.35em}
+.round{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.rpill{padding:4px 12px;border-radius:99px;border:1.5px solid var(--line);font-size:14px;background:var(--card)}
+.rpill.on{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:700}
+.rpill.done{color:var(--mut)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+.stats>div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 10px;font-size:12px;color:var(--mut)}
+.stats b{display:block;font:900 clamp(16px,5vw,24px)/1.1 "Zen Maru Gothic",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+.stats .w b{color:var(--warn)}.stats .g b{color:var(--acc)}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;border-bottom:1px solid var(--line)}
+.row1{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px}
+.btn{min-height:44px;padding:8px 14px;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+.btn.warn{background:var(--warn);border-color:var(--warn);color:#fff}
+.btn:disabled{opacity:.45}
+input,select{font:inherit;font-size:16px;color:inherit}
+input[type=text],input[type=search],select{width:100%;min-height:44px;padding:8px 12px;border:1.5px solid var(--line);border-radius:14px;background:var(--card)}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:34px;padding:4px 12px;border-radius:99px;border:1.5px solid var(--line);background:var(--soft);cursor:pointer;font:inherit;font-size:14px;color:var(--ink)}
+.chip.on{border-color:var(--acc);background:var(--accsoft);font-weight:700}
+.status{font-size:13px;min-height:18px;margin-top:4px;color:var(--mut)}
+.shelf{position:sticky;top:var(--barh,120px);z-index:3;background:var(--bg);padding:10px 2px 4px;font-weight:900;font-size:15px;color:var(--mut);border-bottom:1px solid var(--line)}
+.item{display:grid;grid-template-columns:minmax(0,1fr) 128px;gap:6px 10px;align-items:center;padding:10px 4px;border-bottom:1px solid var(--line)}
+.item.hit{background:var(--accsoft);border-radius:14px}
+.nm{font-weight:700;line-height:1.35}
+.sub{font-size:12px;color:var(--mut);margin-top:2px}
+.attr{display:inline-block;font-size:11px;padding:0 6px;border-radius:99px;background:var(--warnsoft);color:var(--warn);margin-left:4px;vertical-align:1px}
+.cnt{display:flex;align-items:center;gap:4px}
+.cnt input{width:100%;min-height:48px;text-align:right;font-size:20px;font-weight:700;padding:6px 8px;border:2px solid var(--line);border-radius:14px;background:var(--card);font-variant-numeric:tabular-nums}
+.cnt .u{font-size:12px;color:var(--mut);width:2.6em}
+.item.ok .cnt input{border-color:var(--acc)}
+.item.diff .cnt input{border-color:var(--warn)}
+.res{grid-column:1 / -1;font-size:13px;display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center}
+.res .d{font-weight:700}.ok .res .d{color:var(--acc)}.diff .res .d{color:var(--warn)}
+.res .hist{color:var(--mut)}
+.steps{grid-column:1 / -1;display:none;gap:6px;flex-wrap:wrap}
+.item.act .steps{display:flex}
+.empty{padding:28px 4px;color:var(--mut)}
+.empty ol{padding-left:20px}
+footer{margin:20px 0 40px;display:flex;flex-direction:column;gap:10px}
+.fa{display:flex;flex-wrap:wrap;gap:8px}
+.note{font-size:13px;color:var(--mut);margin:0}
+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700;min-height:32px}
+label.tg{display:flex;gap:8px;align-items:center;font-size:14px;min-height:36px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:92vw;z-index:30}
+.toast.on{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:40;padding:16px}
+.modal.on{display:flex}
+.modal>div{background:var(--card);border-radius:22px;padding:18px;max-width:440px;width:100%}
+.live{display:none;position:fixed;inset:0;background:#000;z-index:35;flex-direction:column}
+.live.on{display:flex}
+.live video{flex:1;width:100%;object-fit:cover}
+.live .aim{position:absolute;left:8%;right:8%;top:32%;height:28%;border:3px solid rgba(255,255,255,.85);border-radius:12px;pointer-events:none}
+.live .lmsg{position:absolute;left:0;right:0;top:calc(env(safe-area-inset-top) + 14px);text-align:center;color:#fff;font-weight:700;text-shadow:0 1px 4px #000;padding:0 16px}
+.live .lb{display:flex;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+table.out{width:100%;border-collapse:collapse;font-size:13px}
+table.out th,table.out td{border-bottom:1px solid var(--line);padding:4px;text-align:left}
+table.out td.r{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.item{grid-template-columns:minmax(0,1fr) 116px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>棚卸 事前カウント</h1>
+  <div class="round" id="rounds"></div>
+  <div class="stats">
+    <div><b id="sT">0</b>今回の対象</div>
+    <div><b id="sC">0</b>数えた</div>
+    <div class="g"><b id="sO">0</b>一致</div>
+    <div class="w"><b id="sD">0</b>差あり</div>
+  </div>
+</header>
+</div>
+<div class="bar" id="bar"><div class="wrap">
+  <div class="row1">
+    <button class="btn pri" id="scanBtn" type="button">かざして探す</button>
+    <input type="search" id="q" placeholder="薬品名・棚番で絞り込み／スキャナ入力" autocomplete="off" aria-label="検索">
+    <button class="btn" id="photoBtn" type="button" title="写真から探す">写真</button>
+  </div>
+  <input id="file" type="file" accept="image/*" capture="environment" hidden>
+  <div class="chips" id="filters">
+    <button class="chip on" data-f="todo" type="button">今回まだ</button>
+    <button class="chip" data-f="diff" type="button">差あり</button>
+    <button class="chip" data-f="target" type="button">今回の対象すべて</button>
+    <button class="chip" data-f="all" type="button">全品目</button>
+  </div>
+  <div class="status" id="status" aria-live="polite"></div>
+</div></div>
+
+<div class="wrap">
+  <div id="list"></div>
+  <div class="empty" id="empty">
+    まだ棚卸明細が入ってへん。
+    <ol><li>システムから「棚卸明細（在庫管理単位）」をPDFで出す</li><li>下の「棚卸明細PDFを取り込む（第1カウント開始）」で選ぶ</li><li>棚ごとに数を入れていく。差があった品目だけ、次の回で数え直す</li></ol>
+  </div>
+  <footer>
+    <div class="fa">
+      <button class="btn pri" id="importBtn" type="button">棚卸明細PDFを取り込む</button>
+      <button class="btn" id="resultBtn" type="button">結果一覧</button>
+      <button class="btn" id="csvBtn" type="button">結果をCSVで保存</button>
+    </div>
+    <input id="pdfFile" type="file" accept="application/pdf,.pdf" hidden>
+    <p class="note" id="info"></p>
+    <p class="note"><a href="../" style="color:var(--acc)">期限切迫品スキャナへ</a></p>
+    <details>
+      <summary>設定・バックアップ</summary>
+      <label class="tg"><input type="checkbox" id="blind" checked> 数える前は理論数を隠す（先入観なしで数える）</label>
+      <label class="tg"><input type="checkbox" id="snd" checked> 音</label>
+      <div class="fa">
+        <button class="btn" id="bkOut" type="button">バックアップを保存</button>
+        <button class="btn" id="bkIn" type="button">バックアップから復元</button>
+        <button class="btn warn" id="reset" type="button">棚卸を最初からやり直す</button>
+      </div>
+      <input id="bkFile" type="file" accept=".json,application/json" hidden>
+      <p class="note">棚卸明細の中身と数えた数は、このスマホの中にだけ保存する。外には送らへん。ホーム画面に追加して使うと消えにくい。</p>
+    </details>
+  </footer>
+</div>
+
+<div class="live" id="live"><video id="vid" playsinline muted autoplay></video><div class="aim"></div><div class="lmsg" id="liveMsg">箱かシートのバーコードを枠に入れてな</div><div class="lb"><button class="btn" id="liveStop" type="button">閉じる</button></div></div>
+<div class="modal" id="modal"><div><p id="mTxt" style="margin-top:0"></p><div class="fa"><button class="btn pri" id="mOk" type="button">OK</button><button class="btn" id="mNo" type="button">やめる</button></div></div></div>
+<div class="modal" id="rmodal"><div style="max-width:720px;max-height:86vh;overflow:auto"><p style="margin:0 0 8px;font-weight:900">結果一覧</p><div id="rbody"></div><div class="fa" style="margin-top:10px"><button class="btn" id="rClose" type="button">閉じる</button></div></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="../zxing-reader.js"></script>
+<script src="../zxing-wasm.js"></script>
+<script src="../core.js"></script>
+<script src="tana_core.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const escH = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = v => (v === '' || v == null) ? '' : (+v).toLocaleString('ja-JP', { maximumFractionDigits: 3 });
+const RN = n => n >= 4 ? '本番' : '第' + n + 'カウント';
+const LS = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } } };
+
+/* state: items{id:{shelf,code,kind,attr,name,unit,order}}, rounds[{no,date,at,theo:{id:v}}], counts{id:{roundNo:value}} */
+let S = LS.get('tn_state') || { items: {}, rounds: [], counts: {} };
+let filter = 'todo', active = null, activeKey = null, HOT = null, YJK = null;
+let saveT = 0;
+function save() { clearTimeout(saveT); saveT = setTimeout(() => { if (!LS.set('tn_state', S)) { toast('この端末に保存できへんかった（容量不足かも）。バックアップを保存してな'); } }, 300); }
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
+
+let tt; function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => el.classList.remove('on'), 2600); }
+function status(t) { $('status').textContent = t || ''; }
+function ask(t, ok, danger) { return new Promise(r => { $('mTxt').textContent = t; $('mOk').textContent = ok || 'OK'; $('mOk').className = 'btn ' + (danger ? 'warn' : 'pri'); $('modal').classList.add('on'); $('mOk').onclick = () => { $('modal').classList.remove('on'); r(true); }; $('mNo').onclick = () => { $('modal').classList.remove('on'); r(false); }; }); }
+let actx = null;
+function beep(f, ms, n) { try { if (!$('snd').checked) return; actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); for (let i = 0; i < (n || 1); i++) { const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime + i * (ms + 60) / 1000; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000); o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + ms / 1000 + 0.02); } } catch (e) {} }
+
+/* ---------- round logic ---------- */
+const cur = () => S.rounds.length;                          // current round number (1-based), 0 = not started
+const theoOf = (id, r) => { const R = S.rounds[r - 1]; return R && id in R.theo ? R.theo[id] : null; };
+const countOf = (id, r) => { const c = S.counts[id]; return c && r in c ? c[r] : null; };
+/* settled at round k: counted in k and equal to theo of k */
+function settledBefore(id, r) { for (let k = 1; k < r; k++) { const c = countOf(id, k), t = theoOf(id, k); if (c != null && t != null && c === t) return k; } return 0; }
+function isTarget(id, r) { if (!r || theoOf(id, r) == null) return false; return !settledBefore(id, r); }
+function stateOf(id) {
+  const r = cur(); if (!r) return 'none';
+  const sb = settledBefore(id, r); if (sb) return 'settled';
+  if (theoOf(id, r) == null) return 'gone';
+  const c = countOf(id, r); if (c == null) return 'todo';
+  return c === theoOf(id, r) ? 'ok' : 'diff';
+}
+
+/* ---------- master lookup (GTIN key -> YJ, sheet/box sizes) ---------- */
+function loadHot() {
+  if (HOT) return Promise.resolve(HOT);
+  return fetch('../master.json').then(r => r.json()).then(j => { HOT = j.m || {}; YJK = {}; for (const [k, v] of Object.entries(HOT)) if (v[10]) (YJK[v[10]] = YJK[v[10]] || []).push(k); return HOT; }).catch(() => { HOT = {}; YJK = {}; return HOT; });
+}
+function idsForKey(key) {
+  const h = HOT && HOT[key], out = [];
+  for (const [id, it] of Object.entries(S.items)) {
+    if (it.kind === 'yj' && h && h[10] === it.code) out.push(id);
+    else if (it.kind === 'jan' && Core.key(it.code) === key) out.push(id);
+  }
+  return out;
+}
+function stepsFor(id, key) {
+  const it = S.items[id], st = [];
+  const h = key && HOT ? HOT[key] : null;
+  const cands = h ? [h] : (it.kind === 'yj' && YJK && YJK[it.code] ? YJK[it.code].map(k => HOT[k]) : []);
+  const seen = new Set();
+  cands.forEach(v => {
+    if (!v || (v[5] && it.unit && v[5] !== it.unit && !(v[5] === 'mL' && it.unit === 'mL'))) return;
+    if (v[11] && v[11] > 1 && !seen.has('s' + v[11])) { seen.add('s' + v[11]); st.push([+v[11], (/PTP|SP|シート/.test(v[4]) ? '1シート' : '1単位') + '（' + v[11] + '）']); }
+    if (v[8] && !seen.has('p' + v[8])) { seen.add('p' + v[8]); st.push([+v[8], '1' + (v[9] || '本') + '（' + v[8] + it.unit + '）']); }
+    if (v[7] && v[7] > 1 && !seen.has('b' + v[7])) { seen.add('b' + v[7]); st.push([+v[7], '1箱（' + v[7] + '）']); }
+  });
+  return st.slice(0, 6);
+}
+
+/* ---------- render ---------- */
+function order(a, b) { return S.items[a].order - S.items[b].order; }
+function visibleIds() {
+  const r = cur(), q = $('q').value.trim().normalize('NFKC').toLowerCase();
+  return Object.keys(S.items).filter(id => {
+    const st = stateOf(id), it = S.items[id];
+    if (q && !(it.name.toLowerCase().includes(q) || it.shelf.toLowerCase().includes(q) || it.code.toLowerCase().includes(q))) return false;
+    if (filter === 'all') return true;
+    if (filter === 'target') return isTarget(id, r);
+    if (filter === 'diff') return st === 'diff';
+    return st === 'todo';
+  }).sort(order);
+}
+function rowHtml(id) {
+  const it = S.items[id], r = cur(), st = stateOf(id), c = countOf(id, r), t = theoOf(id, r);
+  const showT = !$('blind').checked || c != null || st === 'settled';
+  const hist = [];
+  for (let k = 1; k < r; k++) { const ck = countOf(id, k), tk = theoOf(id, k); if (ck != null) hist.push(RN(k).replace('カウント', '') + ' ' + fmt(ck) + '/' + fmt(tk) + (ck === tk ? ' 一致' : '（' + (ck - tk > 0 ? '+' : '') + fmt(Math.round((ck - tk) * 1000) / 1000) + '）')); }
+  let res = '';
+  if (st === 'settled') res = `<span class="d">${RN(settledBefore(id, r)).replace('カウント', '')}で一致済み</span>`;
+  else if (st === 'gone') res = '<span class="d">今回の明細にない</span>';
+  else if (c != null) { const d = Math.round((c - t) * 1000) / 1000; res = `<span>理論 ${fmt(t)}</span><span class="d">${d === 0 ? '一致' : '差 ' + (d > 0 ? '+' : '') + fmt(d)}</span>`; }
+  else if (showT) res = `<span>理論 ${fmt(t)}</span>`;
+  if (hist.length) res += `<span class="hist">${escH(hist.join('／'))}</span>`;
+  const dis = st === 'settled' || st === 'gone' ? 'disabled' : '';
+  return `<div class="item ${st === 'settled' ? 'ok' : st}" data-id="${escH(id)}">
+    <div><div class="nm">${escH(it.name)}${it.attr ? `<span class="attr">${escH(it.attr)}</span>` : ''}</div><div class="sub">${escH(it.shelf)}${it.memo ? '・' + escH(it.memo) : ''}</div></div>
+    <div class="cnt"><input type="text" inputmode="decimal" enterkeyhint="next" value="${c == null ? '' : escH(c)}" ${dis} aria-label="${escH(it.name)}の実数"><span class="u">${escH(it.unit)}</span></div>
+    <div class="steps"></div>
+    <div class="res">${res}</div></div>`;
+}
+function render() {
+  const r = cur();
+  $('rounds').innerHTML = r ? [1, 2, 3, 4].map(n => `<span class="rpill ${n === r ? 'on' : n < r ? 'done' : ''}">${RN(n)}</span>`).join('') : '';
+  const ids = Object.keys(S.items), tg = ids.filter(id => isTarget(id, r));
+  $('sT').textContent = tg.length;
+  $('sC').textContent = tg.filter(id => countOf(id, r) != null).length;
+  $('sO').textContent = ids.filter(id => ['ok', 'settled'].includes(stateOf(id))).length;
+  $('sD').textContent = tg.filter(id => stateOf(id) === 'diff').length;
+  $('empty').style.display = ids.length ? 'none' : '';
+  const vis = visibleIds();
+  let html = '', last = null;
+  vis.forEach(id => { const sh = S.items[id].shelf.split('-').slice(0, 2).join('-'); if (sh !== last) { html += `<div class="shelf">${escH(sh)}</div>`; last = sh; } html += rowHtml(id); });
+  if (ids.length && !vis.length) html = `<div class="empty">${filter === 'todo' ? 'この回で数える品目は全部入力済みや。差ありを確認して、次の回へ進んでな。' : '該当する品目はないで。'}</div>`;
+  $('list').innerHTML = html;
+  $('importBtn').textContent = !r ? '棚卸明細PDFを取り込む（第1カウント開始）' : r >= 4 ? '本番の明細を取り込み直す' : '次の回へ（新しい棚卸明細PDFを取り込む）';
+  const R = S.rounds[r - 1];
+  $('info').textContent = r ? `${RN(r)}：締め日 ${R.date || '不明'}・取り込み ${new Date(R.at).toLocaleString('ja-JP')}・明細${Object.keys(R.theo).length}品目` : '';
+  document.documentElement.style.setProperty('--barh', $('bar').offsetHeight + 'px');
+  if (active && document.querySelector(`.item[data-id="${CSS.escape(active)}"]`)) activate(active, false);
+}
+function rerenderRow(id) {
+  const el = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`); if (!el || !el.isConnected) return;
+  const focused = el.contains(document.activeElement);
+  const wasAct = el.classList.contains('act'); const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(id); const n = tmp.firstElementChild;
+  el.replaceWith(n); if (wasAct) activate(id, false);
+  const r = cur(), ids = Object.keys(S.items), tg = ids.filter(x => isTarget(x, r));
+  $('sC').textContent = tg.filter(x => countOf(x, r) != null).length; $('sO').textContent = ids.filter(x => ['ok', 'settled'].includes(stateOf(x))).length; $('sD').textContent = tg.filter(x => stateOf(x) === 'diff').length;
+}
+function activate(id, focus, key) {
+  document.querySelectorAll('.item.act').forEach(e => e.classList.remove('act', 'hit'));
+  const el = document.querySelector(`.item[data-id="${CSS.escape(id)}"]`); if (!el) return;
+  active = id; if (key !== undefined) activeKey = key || null; el.classList.add('act');
+  const st = stepsFor(id, key !== undefined ? key : activeKey);
+  el.querySelector('.steps').innerHTML = st.map(([v, l]) => `<button type="button" class="chip" data-add="${v}">＋${escH(l)}</button>`).join('') + (st.length ? '<button type="button" class="chip" data-add="clear">クリア</button>' : '');
+  if (focus) { el.classList.add('hit'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); setTimeout(() => el.querySelector('input').focus({ preventScroll: true }), 250); }
+}
+function setCount(id, raw) {
+  const r = cur(); raw = String(raw).normalize('NFKC').replace(/,/g, '').trim();
+  S.counts[id] = S.counts[id] || {};
+  if (raw === '') delete S.counts[id][r];
+  else { const v = parseFloat(raw); if (!isFinite(v) || v < 0) { toast('数字で入れてな'); return false; } S.counts[id][r] = Math.round(v * 1000) / 1000; }
+  save(); const st = stateOf(id); if (st === 'ok') beep(1320, 80, 2); else if (st === 'diff') beep(440, 160, 1);
+  return true;
+}
+function nextInput(fromEl) {
+  const all = [...document.querySelectorAll('.item .cnt input:not([disabled])')]; const i = all.indexOf(fromEl);
+  const n = all[i + 1]; if (n) { const id = n.closest('.item').dataset.id; n.focus(); activate(id, false, null); n.scrollIntoView({ block: 'center', behavior: 'smooth' }); return true; }
+  return false;
+}
+
+/* ---------- PDF import ---------- */
+let pdfjsP = null;
+function pdfjs() { if (!pdfjsP) pdfjsP = import('./pdf/pdf.min.mjs').then(m => { m.GlobalWorkerOptions.workerSrc = new URL('./pdf/pdf.worker.min.mjs', location.href).href; return m; }); return pdfjsP; }
+async function readPdf(file) {
+  const lib = await pdfjs();
+  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: new URL('./pdf/cmaps/', location.href).href, cMapPacked: true, standardFontDataUrl: new URL('./pdf/standard_fonts/', location.href).href }).promise;
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++) { status('PDFを読み込み中… ' + i + '/' + doc.numPages + 'ページ'); const tc = await (await doc.getPage(i)).getTextContent(); pages.push(tc.items.map(it => ({ str: it.str, x: it.transform[4], y: it.transform[5], w: it.width }))); }
+  return TanaCore.parsePages(pages);
+}
+async function importPdf(file) {
+  let p; try { p = await readPdf(file); } catch (e) { status(''); toast('PDFが読めへんかった'); return; }
+  status('');
+  if (!p.items.length) { toast('棚卸明細の行が見つからんかった'); return; }
+  const r = cur();
+  const msg = !r ? `${p.items.length}品目（締め日 ${p.meta.date || '不明'}）で第1カウントを始める？` : r >= 4 ? `本番の明細を${p.items.length}品目で取り込み直す？（本番で入れた数は残す）` : `${p.items.length}品目（締め日 ${p.meta.date || '不明'}）で${RN(r + 1)}を始める？\n前の回で一致した品目は数え直し不要、差があった品目と新しい品目だけが対象になる。`;
+  if (!(await ask(msg, '始める'))) return;
+  const theo = {}, seen = {};
+  p.items.forEach((x, i) => {
+    let id = x.shelf + '|' + x.code; if (seen[id]) id += '#' + (++seen[id]); else seen[id] = 1;
+    S.items[id] = Object.assign(S.items[id] || {}, { shelf: x.shelf, code: x.code, kind: x.kind, attr: x.attr, name: x.name, unit: x.unit, memo: x.memo, order: i });
+    theo[id] = x.theo;
+  });
+  const R = { no: r >= 4 ? 4 : r + 1, date: p.meta.date || '', at: Date.now(), theo };
+  if (r >= 4) S.rounds[3] = R; else S.rounds.push(R);
+  save(); filter = 'todo'; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'todo'));
+  render(); toast(RN(cur()) + 'を始めた：対象 ' + $('sT').textContent + '品目');
+}
+
+/* ---------- barcode ---------- */
+let zxReady = null;
+function zx() { if (zxReady) return zxReady; zxReady = (async () => { const bin = Uint8Array.from(atob(window.ZXW_B64), c => c.charCodeAt(0)); await ZXingWASM.prepareZXingModule({ overrides: { wasmBinary: bin }, fireImmediately: true }); return ZXingWASM; })(); zxReady.catch(() => { zxReady = null; }); return zxReady; }
+async function decode(img, fast) {
+  const Z = await zx();
+  const r = await Z.readBarcodes(img, fast ? { formats: ['DataBar', 'DataBarLimited', 'DataBarExpanded', 'Code128', 'EAN13', 'DataMatrix'], tryHarder: true, maxNumberOfSymbols: 3 } : { formats: [], tryHarder: true, tryRotate: true, tryDownscale: true, maxNumberOfSymbols: 6 });
+  for (const x of r) { const g = Core.parseGS1(x.text); if (g.gtin && Core.validGtin(g.gtin)) return g; }
+  return null;
+}
+async function found(g) {
+  await loadHot();
+  const key = Core.key(g.gtin), ids = idsForKey(key);
+  if (!ids.length) { beep(330, 220, 1); status('棚卸明細にない品目や（' + ((HOT[key] || [])[0] || g.gtin) + '）'); return; }
+  const r = cur(); const pick = ids.find(id => stateOf(id) === 'todo') || ids.find(id => isTarget(id, r)) || ids[0];
+  if (!visibleIds().includes(pick)) { filter = 'all'; $('q').value = ''; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'all')); render(); }
+  beep(990, 70, 1); activate(pick, true, key);
+  status(S.items[pick].name + '（' + S.items[pick].shelf + '）' + (ids.length > 1 ? '・ほかの棚にもある：' + ids.filter(x => x !== pick).map(x => S.items[x].shelf).join('・') : ''));
+}
+let stream = null, liveOn = false;
+async function startLive() {
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
+  catch (e) { toast('カメラが使えへん。写真で探してな'); return; }
+  const v = $('vid'); v.srcObject = stream; $('live').classList.add('on'); liveOn = true; try { await v.play(); } catch (e) {}
+  loadHot();
+  const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+  const tick = async () => {
+    if (!liveOn) return;
+    if (v.videoWidth) {
+      const sc = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight)); c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc); ctx.drawImage(v, 0, 0, c.width, c.height);
+      try { const g = await decode(ctx.getImageData(0, 0, c.width, c.height), true); if (g) { stopLive(); found(g); return; } } catch (e) {}
+    }
+    setTimeout(tick, 120);
+  };
+  tick();
+}
+function stopLive() { liveOn = false; $('live').classList.remove('on'); if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; }
+
+/* ---------- results ---------- */
+function finalRows() {
+  return Object.keys(S.items).sort(order).map(id => {
+    const it = S.items[id], r = cur(); let last = null, lr = 0;
+    for (let k = r; k >= 1; k--) { const c = countOf(id, k); if (c != null) { last = c; lr = k; break; } }
+    const t = lr ? theoOf(id, lr) : theoOf(id, r), sb = settledBefore(id, r + 1);
+    return { it, last, t, lr, d: last == null || t == null ? null : Math.round((last - t) * 1000) / 1000, sb };
+  });
+}
+function showResult() {
+  const rows = finalRows(), diff = rows.filter(x => x.d), todo = rows.filter(x => x.last == null);
+  const tr = x => `<tr><td>${escH(x.it.shelf)}</td><td>${escH(x.it.name)}</td><td class="r">${fmt(x.t)}</td><td class="r">${fmt(x.last)}</td><td class="r">${x.d == null ? '' : (x.d > 0 ? '+' : '') + fmt(x.d)}</td><td>${x.lr ? RN(x.lr).replace('カウント', '') : '未'}</td></tr>`;
+  $('rbody').innerHTML = `<p class="note">全${rows.length}品目：一致 ${rows.filter(x => x.sb).length}・差あり ${diff.length}・未カウント ${todo.length}</p>
+    <p style="font-weight:700;margin:10px 0 4px">差あり（最後に数えた回の理論数と比較）</p>
+    <table class="out"><tr><th>棚番</th><th>薬品名</th><th>理論</th><th>実数</th><th>差</th><th>回</th></tr>${diff.map(tr).join('') || '<tr><td colspan="6">なし</td></tr>'}</table>
+    <p style="font-weight:700;margin:12px 0 4px">未カウント</p>
+    <table class="out">${todo.slice(0, 300).map(tr).join('') || '<tr><td>なし</td></tr>'}</table>`;
+  $('rmodal').classList.add('on');
+}
+function csv() {
+  const head = ['棚番', 'コード', '薬品名', '単位', '理論数（最後に数えた回）', '実際数', '差', '数えた回', '一致した回'];
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lines = [head.map(q).join(',')].concat(finalRows().map(x => [x.it.shelf, x.it.code, x.it.name, x.it.unit, x.t, x.last, x.d, x.lr ? RN(x.lr) : '', x.sb ? RN(x.sb) : ''].map(q).join(',')));
+  const blob = new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '棚卸事前カウント_' + new Date().toISOString().slice(0, 10) + '.csv'; a.click();
+}
+
+/* ---------- events ---------- */
+$('filters').onclick = e => { const b = e.target.closest('[data-f]'); if (!b) return; filter = b.dataset.f; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c === b)); render(); };
+let qt; $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(render, 200); });
+$('q').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return; const v = $('q').value.trim(); const g = Core.parseGS1(v);
+  if (g.gtin && Core.validGtin(g.gtin)) { e.preventDefault(); $('q').value = ''; render(); found(g); }
+});
+$('list').addEventListener('focusin', e => { const it = e.target.closest('.item'); if (it && e.target.tagName === 'INPUT' && active !== it.dataset.id) activate(it.dataset.id, false, null); });
+$('list').addEventListener('change', e => { if (e.target.tagName !== 'INPUT') return; const id = e.target.closest('.item').dataset.id; const prev = countOf(id, cur()); const v = e.target.value.trim(); if ((prev == null && v === '') || (prev != null && +v === prev && v !== '')) return; if (setCount(id, v)) setTimeout(() => rerenderRow(id), 0); });
+$('list').addEventListener('keydown', e => { if (e.target.tagName === 'INPUT' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const el = e.target, id = el.closest('.item').dataset.id; if (!nextInput(el)) { el.blur(); } } });  /* 保存は change（フォーカスが外れた時）で一回だけ */
+$('list').addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b) return; const row = b.closest('.item'), inp = row.querySelector('input'), id = row.dataset.id;
+  if (b.dataset.add === 'clear') inp.value = ''; else inp.value = Math.round(((parseFloat(inp.value) || 0) + +b.dataset.add) * 1000) / 1000;
+  if (setCount(id, inp.value)) rerenderRow(id);
+});
+$('scanBtn').onclick = startLive; $('liveStop').onclick = stopLive;
+$('photoBtn').onclick = () => { $('file').value = ''; $('file').click(); };
+$('file').onchange = async () => {
+  const f = $('file').files[0]; if (!f) return; status('読み取り中…');
+  try { const url = URL.createObjectURL(f), im = new Image(); im.src = url; await im.decode(); const c = document.createElement('canvas'), s = Math.min(1, 2200 / Math.max(im.naturalWidth, im.naturalHeight)); c.width = im.naturalWidth * s; c.height = im.naturalHeight * s; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); const g = await decode(c.getContext('2d').getImageData(0, 0, c.width, c.height)); URL.revokeObjectURL(url); if (g) found(g); else { status('バーコードが見つからんかった'); beep(330, 220, 1); } } catch (e) { status('画像が開けへんかった'); }
+};
+$('importBtn').onclick = () => { $('pdfFile').value = ''; $('pdfFile').click(); };
+$('pdfFile').onchange = () => { const f = $('pdfFile').files[0]; if (f) importPdf(f); };
+$('resultBtn').onclick = showResult; $('rClose').onclick = () => $('rmodal').classList.remove('on');
+$('csvBtn').onclick = () => { if (!Object.keys(S.items).length) { toast('まだ何もないで'); return; } csv(); };
+$('blind').onchange = () => { LS.set('tn_blind', $('blind').checked); render(); };
+$('snd').onchange = () => LS.set('tn_snd', $('snd').checked);
+$('bkOut').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = 'tana-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); };
+$('bkIn').onclick = () => { $('bkFile').value = ''; $('bkFile').click(); };
+$('bkFile').onchange = async () => { const f = $('bkFile').files[0]; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j || typeof j.items !== 'object' || !Array.isArray(j.rounds) || typeof j.counts !== 'object') throw 0; if (!(await ask('今の棚卸データをバックアップ（' + Object.keys(j.items).length + '品目・' + j.rounds.length + '回分）で上書きする？', '復元する', true))) return; S = j; save(); render(); toast('復元した'); } catch (e) { toast('バックアップとして読めへんかった'); } };
+$('reset').onclick = async () => { if (!(await ask('数えた数も含めて棚卸データを全部消して、最初からやり直す？', '全部消す', true))) return; S = { items: {}, rounds: [], counts: {} }; save(); render(); };
+window.addEventListener('resize', () => document.documentElement.style.setProperty('--barh', $('bar').offsetHeight + 'px'));
+
+{ const b = LS.get('tn_blind'); if (b === false) $('blind').checked = false; const s = LS.get('tn_snd'); if (s === false) $('snd').checked = false; }
+render();
+setTimeout(() => { loadHot(); zx().catch(() => {}); }, 400);
+}
+</script>
+</body>
+</html>
