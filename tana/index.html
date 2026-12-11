@@ -247,7 +247,7 @@ function rowHtml(id) {
   if (hist.length) res += `<span class="hist">${escH(hist.join('／'))}</span>`;
   const dis = st === 'settled' || st === 'gone' ? 'disabled' : '';
   return `<div class="item ${st === 'settled' ? 'ok' : st}" data-id="${escH(id)}">
-    <div><div class="nm">${escH(it.name)}${it.attr ? `<span class="attr">${escH(it.attr)}</span>` : ''}</div><div class="sub">${escH(it.shelf)}${it.memo ? '・' + escH(it.memo) : ''}</div></div>
+    <div><div class="nm">${escH(it.name)}${it.attr ? `<span class="attr">${escH(it.attr)}</span>` : ''}</div><div class="sub">${escH(it.shelf)}${it.memo ? '・' + escH(it.memo) : ''}${it.movedFrom ? '・<b>' + escH(it.movedFrom) + ' から移動</b>' : ''}${it.isNew ? '・<b>新規</b>' : ''}</div></div>
     <div class="cnt"><input type="text" inputmode="decimal" enterkeyhint="next" value="${c == null ? '' : escH(c)}" ${dis} aria-label="${escH(it.name)}の実数"><span class="u">${escH(it.unit)}</span></div>
     <div class="steps"></div>
     <div class="res">${res}</div></div>`;
@@ -319,17 +319,31 @@ async function importPdf(file) {
   const r = cur();
   const msg = !r ? `${p.items.length}品目（締め日 ${p.meta.date || '不明'}）で第1カウントを始める？` : r >= 4 ? `本番の明細を${p.items.length}品目で取り込み直す？（本番で入れた数は残す）` : `${p.items.length}品目（締め日 ${p.meta.date || '不明'}）で${RN(r + 1)}を始める？\n前の回で一致した品目は数え直し不要、差があった品目と新しい品目だけが対象になる。`;
   if (!(await ask(msg, '始める'))) return;
-  const theo = {}, seen = {};
+  applyImport(p, r);
+}
+/* 品目は薬品コードで追いかける：棚が変わっても同じ品目として記録を引き継ぐ */
+function applyImport(p, r) {
+  const theo = {}, used = new Set(), byCode = {};
+  for (const [id, it] of Object.entries(S.items)) (byCode[it.code] = byCode[it.code] || []).push(id);
+  let moved = 0, added = 0;
   p.items.forEach((x, i) => {
-    let id = x.shelf + '|' + x.code; if (seen[id]) id += '#' + (++seen[id]); else seen[id] = 1;
-    S.items[id] = Object.assign(S.items[id] || {}, { shelf: x.shelf, code: x.code, kind: x.kind, attr: x.attr, name: x.name, unit: x.unit, memo: x.memo, order: i });
+    const cands = (byCode[x.code] || []).filter(id => !used.has(id));
+    let id = cands.find(c => S.items[c].shelf === x.shelf) || cands[0];
+    if (!id) { id = x.shelf + '|' + x.code; while (S.items[id] || used.has(id)) id += '#'; added += r ? 1 : 0; }
+    used.add(id);
+    const old = S.items[id];
+    const from = old && old.shelf !== x.shelf ? old.shelf : (old && old.movedFrom) || '';
+    if (old && old.shelf !== x.shelf) moved++;
+    S.items[id] = Object.assign(old || {}, { shelf: x.shelf, code: x.code, kind: x.kind, attr: x.attr, name: x.name, unit: x.unit, memo: x.memo, order: i, movedFrom: from, isNew: !old && !!r });
     theo[id] = x.theo;
   });
+  const gone = Object.keys(S.items).filter(id => !used.has(id)).length;
   const R = { no: r >= 4 ? 4 : r + 1, date: p.meta.date || '', at: Date.now(), theo };
   if (r >= 4) S.rounds[3] = R; else S.rounds.push(R);
   save(); filter = 'todo'; document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('on', c.dataset.f === 'todo'));
-  render(); toast(RN(cur()) + 'を始めた：対象 ' + $('sT').textContent + '品目');
+  render(); toast(RN(cur()) + 'を始めた：対象 ' + $('sT').textContent + '品目' + (r ? '（新規' + added + '・棚移動' + moved + '・明細から消えた' + gone + '）' : ''));
 }
+window.__tnApplyImport = p => applyImport(p, cur());  /* テスト用 */
 
 /* ---------- barcode ---------- */
 let zxReady = null;
@@ -370,7 +384,7 @@ function stopLive() { liveOn = false; $('live').classList.remove('on'); if (stre
 
 /* ---------- results ---------- */
 function finalRows() {
-  return Object.keys(S.items).sort(order).map(id => {
+  return Object.keys(S.items).filter(id => theoOf(id, cur()) != null || Object.keys(S.counts[id] || {}).length).sort(order).map(id => {
     const it = S.items[id], r = cur(); let last = null, lr = 0;
     for (let k = r; k >= 1; k--) { const c = countOf(id, k); if (c != null) { last = c; lr = k; break; } }
     const t = lr ? theoOf(id, lr) : theoOf(id, r), sb = settledBefore(id, r + 1);
